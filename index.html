@@ -118,6 +118,13 @@ header{padding:16px 0 12px;border-bottom:1px solid var(--line)}
 .sw{width:22px;height:22px;min-height:0;padding:0;border-radius:50%;background:var(--c);border:2px solid #000;outline:1px solid #333}
 .sw.cur{outline:2px solid #fff}
 .danger:hover{border-color:#d63a2f;color:#ff8a80}
+.motion{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:grid;gap:8px}
+.mtabs{display:flex;flex-wrap:wrap;gap:4px}
+.mdot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--c);margin-left:5px;vertical-align:middle}
+.mprev{width:100%;height:58px;display:block;border-radius:6px;background:#0b0b0b}
+.mgrid{display:grid;grid-template-columns:auto 1fr 1fr;gap:6px 10px;align-items:end}
+.mlab{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;align-self:center;padding-top:12px}
+.mbtns,.dronerow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .envbox{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:grid;gap:6px}
 .envh{display:flex;align-items:center;gap:8px;font-size:13px}.envh span:first-child{color:var(--ink)}.envh .sub{flex:1;font-size:12px}
 .envsvg{width:100%;height:54px;background:#0a0a0a;border-radius:6px}
@@ -204,7 +211,7 @@ dialog::backdrop{background:#000a}
     <canvas id="roll" tabindex="0" aria-label="Piano roll"></canvas>
     <div class="overlay" id="rollover"></div>
    </div>
-   <p class="hint" id="rollhint">Click to draw a note, drag to make it longer · drag notes to move, their right edge to resize, Alt-drag to copy · double-click or right-click deletes · Shift-drag selects · drag in the bottom lane for velocity · arrows nudge, ⌘/Ctrl+Z undoes · drag the yellow flag to change the loop length. Play the selected track from your keyboard (A–K, W–P; Z/X octave) or a MIDI keyboard; ● Rec records into this clip.</p>
+   <p class="hint" id="rollhint">Click to draw a note, drag to make it longer · drag notes to move, their right edge to resize, Alt-drag to copy · double-click or right-click deletes · Shift-drag selects · drag in the bottom lane for velocity · arrows nudge, ⌘/Ctrl+Z undoes · drag the yellow flag to change the loop length. Switch the bottom lane from Velocity to Brightness, Pitch, Direction… to draw automation for this clip: click adds a point, drag moves it (Shift: off the grid), right-click or Alt-click removes it. Play the selected track from your keyboard (A–K, W–P; Z/X octave) or a MIDI keyboard; ● Rec records into this clip.</p>
   </section>
  </div>
  <div class="col">
@@ -293,7 +300,7 @@ const LAYOUTS={
    times are in beats; a clip's notes loop every `len` beats.
    ========================================================================= */
 const STOPPED={scene:null,at:0,prev:null,prevAt:0,via:false};
-function makeTrack(o,i=0){return Object.assign({id:uid(),name:'Track',kind:'synth',color:COLORS[i%8],patch:'fm',tone:1,fx:'none',fxAmt:.5,vol:.8,rev:.3,mute:false,solo:false,az:0,el:15,env:null,clips:{},play:{...STOPPED}},o)}
+function makeTrack(o,i=0){return Object.assign({id:uid(),name:'Track',kind:'synth',color:COLORS[i%8],patch:'fm',tone:1,fx:'none',fxAmt:.5,vol:.8,rev:.3,mute:false,solo:false,az:0,el:15,env:null,cut:1,pitch:0,drone:false,mods:null,clips:{},play:{...STOPPED}},o)}
 const N=(p,s,d,v=.8)=>({i:uid(),p,s,d,v});
 function demoProject(){
  const sc=[0,1,2,3].map(()=>({id:uid(),name:''}));sc[0].name='Groove';sc[1].name='Lift';
@@ -482,8 +489,9 @@ function voice(t,ch,m,at,d,v){
  let vg=null;if(pt.vib){vg=ac.createGain();vg.gain.setValueAtTime(0,at);vg.gain.linearRampToValueAtTime(pt.vib,at+.45);vibLfo.connect(vg)}
  let mod=null;if(pt.fm){mod=ac.createOscillator();mod.frequency.value=f*pt.fm[0];const mg=ac.createGain();mg.gain.setValueAtTime(f*pt.fm[1]*Math.min(1.6,tone),at);mg.gain.setTargetAtTime(f*pt.fm[1]*.15,at,pt.fm[2]);mod.connect(mg);mod._g=mg;mod.start(at);if(!held)mod.stop(stop);oscs.push(mod)}
  for(const[w,r,det,gn]of pt.o){const o=mkOsc(w,f*r,det),og=ac.createGain();og.gain.value=gn;o.connect(og);og.connect(dst);if(vg)vg.connect(o.detune);if(mod)mod._g.connect(o.frequency);o.start(at);if(!held)o.stop(stop);oscs.push(o)}
- const rec={env,oscs,release(){const n=Math.max(ac.currentTime,at+.005);try{if(env.gain.cancelAndHoldAtTime)env.gain.cancelAndHoldAtTime(n);else env.gain.cancelScheduledValues(n);env.gain.setTargetAtTime(0,n,E.r/3);oscs.forEach(o=>o.stop(n+E.r*2.5+.05))}catch(e){}}};active.add(rec);
- oscs[oscs.length-1].onended=()=>{active.delete(rec);try{env.disconnect();if(vg)vg.disconnect()}catch(e){}};
+ if(ch.det)for(const o of oscs)ch.det.connect(o.detune); // the track's pitch drift/automation, in cents
+ const rec={env,oscs,release(when){const n=Math.max(ac.currentTime,at+.005,when||0);try{if(env.gain.cancelAndHoldAtTime)env.gain.cancelAndHoldAtTime(n);else env.gain.cancelScheduledValues(n);env.gain.setTargetAtTime(0,n,E.r/3);oscs.forEach(o=>o.stop(n+E.r*2.5+.05))}catch(e){}}};active.add(rec);
+ oscs[oscs.length-1].onended=()=>{active.delete(rec);try{env.disconnect();if(vg)vg.disconnect();if(ch.det)for(const o of oscs)ch.det.disconnect(o.detune)}catch(e){}};
  return rec;
 }
 /* ADSR in seconds (decay and release as the time to settle), sustain 0–1 */
@@ -508,7 +516,7 @@ function drumHit(kind,at,v,ch){
  const rec={env:last.g,oscs:[last.o]};active.add(rec);last.o.onended=()=>active.delete(rec);
 }
 function clickAt(at,accent){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=accent?1760:1180;g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(accent?.3:.18,at+.001);g.gain.exponentialRampToValueAtTime(.0001,at+.05);o.connect(g);g.connect(master);o.start(at);o.stop(at+.06)}
-function killAll(){if(!ac)return;const n=ac.currentTime;for(const r of active){try{r.env.gain.cancelScheduledValues(n);r.env.gain.setTargetAtTime(0,n,.02);r.oscs.forEach(o=>o.stop(n+.15))}catch(e){}}active.clear()}
+function killAll(){drones.clear();if(!ac)return;const n=ac.currentTime;for(const r of active){try{r.env.gain.cancelScheduledValues(n);r.env.gain.setTargetAtTime(0,n,.02);r.oscs.forEach(o=>o.stop(n+.15))}catch(e){}}active.clear()}
 
 /* space */
 const rad=d=>d*Math.PI/180;
@@ -551,19 +559,85 @@ function buildChain(t){
  const c={extra:[],sig:t.fx+'|'+t.fxAmt};
  c.lfo=ac.createOscillator();c.lfo.frequency.value=(LFORATE[t.fx]||1)*(.8+.4*Math.random());c.lfo.start();
  c.in=ac.createGain();c.out=ac.createGain();c.out.gain.value=0;
- const fx=makeFX(t.fx,t.fxAmt,c);c.in.connect(fx.i);fx.o.connect(c.out);
+ const fx=makeFX(t.fx,t.fxAmt,c);
+ c.lp=ac.createBiquadFilter();c.lp.type='lowpass';c.lp.Q.value=.5;c.lp.frequency.value=cutHz(t.cut??1);c.in.connect(c.lp);c.lp.connect(fx.i);fx.o.connect(c.out);
+ c.det=ac.createConstantSource();c.det.offset.value=0;c.det.start();
  c.send=ac.createGain();c.out.connect(c.send);c.send.connect(revIn);
  if(outMode==='bin'){c.pn=hrtf();c.out.connect(c.pn);c.pn.connect(master)}
  else c.g=spk.map(s=>{const g=ac.createGain();g.gain.value=0;c.out.connect(g);g.connect(s.bus);return g});
  applyChain(t,c,true);return c;
 }
-function destroyChain(c){try{c.in.disconnect();c.out.disconnect();c.send.disconnect();c.pn&&c.pn.disconnect();(c.g||[]).forEach(g=>g.disconnect());c.lfo.stop();c.extra.forEach(o=>o.stop())}catch(e){}}
+function destroyChain(c){try{c.in.disconnect();c.out.disconnect();c.send.disconnect();c.pn&&c.pn.disconnect();(c.g||[]).forEach(g=>g.disconnect());c.lfo.stop();c.extra.forEach(o=>o.stop());c.det&&c.det.stop();c.lp&&c.lp.disconnect()}catch(e){}}
 function chainFor(t){let c=chains.get(t.id);if(c&&c.sig!==t.fx+'|'+t.fxAmt){const old=c;setTimeout(()=>destroyChain(old),4000);old.out.gain.setTargetAtTime(0,ac.currentTime+1.5,.3);c=null}if(!c){c=buildChain(t);chains.set(t.id,c)}return c}
 const audible=t=>{const solo=proj.tracks.some(x=>x.solo);return !t.mute&&(!solo||t.solo)};
-function applyChain(t,c,force){const tm=ac.currentTime,k=force?.005:.03;c.out.gain.setTargetAtTime(audible(t)?t.vol:0,tm,k);c.send.gain.setTargetAtTime(t.rev,tm,k);
- if(c.pn)setPos(c.pn,t.az,t.el);else{const w=weights(t.az,t.el);c.g.forEach((g,i)=>g.gain.setTargetAtTime(spk[i].lfe?(t.kind==='drums'?.5:0):(w[i]||0),tm,k))}}
+/* push a track's current settings (with their motion) into its chain */
+function applyChain(t,c,force){const tm=ac.currentTime,k=force?.005:.04,b=proj.playing?curBeat():null,A=b==null?null:activeAt(t,b),M=x=>motionAt(t,x,b,A),az=M('az'),el=M('el');
+ c.out.gain.setTargetAtTime(audible(t)?M('vol'):0,tm,k);c.send.gain.setTargetAtTime(M('rev'),tm,k);
+ if(c.lp)c.lp.frequency.setTargetAtTime(cutHz(M('cut')),tm,k);if(c.det)c.det.offset.setTargetAtTime(t.kind==='drums'?0:M('pitch'),tm,k);
+ if(c.pn)setPos(c.pn,az,el);else{const w=weights(az,el);c.g.forEach((g,i)=>g.gain.setTargetAtTime(spk[i].lfe?(t.kind==='drums'?.5:0):(w[i]||0),tm,k))}}
 function applyAll(){if(!ac)return;const ids=new Set(proj.tracks.map(t=>t.id));for(const[id,c]of chains)if(!ids.has(id)){destroyChain(c);chains.delete(id)}for(const t of proj.tracks)applyChain(t,chainFor(t))}
 function audition(t,p,v=.8,dur=.3){if(!t)return;ensureAudio();const ch=chainFor(t),at=ac.currentTime+.01;if(t.kind==='drums')drumHit(p,at,v,ch);else voice(t,ch,p,at,dur,v)}
+
+/* =========================================================================
+   motion: drift, cycles and drawn automation for a track's settings.
+   All of it is worked out from the room's shared beat clock (never from
+   Math.random), so everyone in the room hears the same wander and the
+   same orbit, and a reload lands at the same point.
+   value = resting value (or live input, or the playing clip's automation)
+           + cycle + drift, then clamped (or wrapped, for direction)
+   ========================================================================= */
+const cutHz=v=>40*Math.pow(2,v*9); // brightness 0–1 → 40 Hz … 20 kHz
+const fmtHz=f=>f>=1000?(f/1000).toFixed(f>=10000?0:1)+' kHz':Math.round(f)+' Hz';
+const MP={
+ vol:{n:'Level',lo:0,hi:1.2,f:v=>Math.round(v*100)+'%'},
+ cut:{n:'Brightness',lo:0,hi:1,f:v=>fmtHz(cutHz(v))},
+ pitch:{n:'Pitch',lo:-100,hi:100,f:v=>(v>0?'+':'')+Math.round(v)+' ct',synth:true},
+ az:{n:'Direction',lo:-180,hi:180,wrap:true,f:v=>Math.round(v)+'°'},
+ el:{n:'Height',lo:0,hi:85,f:v=>Math.round(v)+'°'},
+ rev:{n:'Reverb',lo:0,hi:1,f:v=>Math.round(v*100)+'%'}};
+const mpFor=t=>Object.keys(MP).filter(k=>!(MP[k].synth&&t.kind==='drums'));
+/* cycle shapes over one period, -0.5 … 0.5 */
+const SHAPES={sine:['Smooth',p=>Math.sin(TAU*p)/2],tri:['Triangle',p=>.5-2*Math.abs(p-.5)],up:['Ramp up (orbit)',p=>p-.5],down:['Ramp down',p=>.5-p],step:['Step',p=>p<.5?-.5:.5]};
+const frac=x=>x-Math.floor(x);
+function seedOf(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function rnd(seed,i){let x=Math.imul(seed^Math.imul(i|0,0x9E3779B1),0x85EBCA6B);x^=x>>>13;x=Math.imul(x,0xC2B2AE35);x^=x>>>16;return(x>>>0)/4294967296}
+function vnoise(seed,x){const i=Math.floor(x),f=x-i,u=f*f*(3-2*f);return rnd(seed,i)*(1-u)+rnd(seed,i+1)*u}
+/* smooth wander, about -0.5 … 0.5: slow value noise plus a quieter, faster layer */
+const wander=(seed,x)=>(vnoise(seed,x)*.7+vnoise(seed^0x5bd1e995,x*2.7+3.1)*.3-.5)*1.6;
+function autoAt(pts,pos){if(pos<=pts[0][0])return pts[0][1];for(let k=1;k<pts.length;k++){const[b1,v1]=pts[k];if(pos<b1){const[b0,v0]=pts[k-1];return b1-b0<EPS?v1:v0+(v1-v0)*(pos-b0)/(b1-b0)}}return pts[pts.length-1][1]}
+/* live input from outside (an OSC bridge, a sensor…): 'trackId|param' → 0–1, replaces the
+   resting value and any drawn automation; drift and cycles still ride on top. This browser only. */
+const liveIn=new Map();
+/* a track setting at beat b (null: transport stopped, resting value only) */
+function motionAt(t,k,b,A){
+ const P=MP[k],span=P.hi-P.lo;let v=((t[k]??P.lo)-P.lo)/span;
+ const li=liveIn.get(t.id+'|'+k);
+ if(li!=null)v=li;
+ else if(b!=null){A=A||activeAt(t,b);const c=A.scene&&t.clips[A.scene],pts=c?.auto?.[k];if(pts&&pts.length){const L=c.len;v=autoAt(pts,(((b-A.start)%L)+L)%L)}}
+ const m=t.mods?.[k];
+ if(m&&b!=null){const bar=proj.sig;
+  if(m.cyc?.amt)v+=m.cyc.amt*(SHAPES[m.cyc.shape]||SHAPES.sine)[1](frac(b/(m.cyc.bars*bar)+(m.cyc.ph||0)));
+  if(m.drift?.amt)v+=m.drift.amt*wander(seedOf(t.id+k),b/(m.drift.bars*bar))}
+ v=P.wrap?frac(v):clamp(v,0,1);
+ return P.lo+v*span;
+}
+
+/* drone tracks: a note that ends exactly where the next one of the same pitch starts
+   (most often: across the loop point) keeps sounding instead of restarting */
+const drones=new Map(); // trackId → Map(pitch → {vc,end})
+function releaseDrones(tid){const H=drones.get(tid);if(!H)return;for(const h of H.values())h.vc.release();drones.delete(tid)}
+function droneTick(t,ch,b0,b1,toT){
+ let H=drones.get(t.id);if(!H){H=new Map();drones.set(t.id,H)}
+ const u=activeAt(t,b0).until;for(const h of H.values())h.end=Math.min(h.end,Math.max(b0,u)); // a stop or launch was queued
+ for(const sg of segments(t,b0,b1)){const c=t.clips[sg.scene],L=c.len,until=activeAt(t,sg.b0).until;
+  for(const n of c.notes){if(n.s>=L-EPS)continue;let k=Math.ceil((sg.b0-sg.start-n.s)/L-EPS);
+   for(let occ=sg.start+k*L+n.s;occ<sg.b1-EPS;occ+=L){if(occ<sg.b0-EPS||occ<sg.start-EPS)continue;
+    const end=Math.min(occ+Math.min(n.d,L),until),h=H.get(n.p);
+    if(h&&Math.abs(h.end-occ)<1e-3){h.end=end;continue}       // tie: keep sounding
+    if(h)h.vc.release(toT(occ));                               // same pitch again while held: restart it
+    const vc=voice(t,ch,n.p,Math.max(ac.currentTime,toT(occ)),null,n.v);if(vc)H.set(n.p,{vc,end});else H.delete(n.p)}}}
+ for(const[p,h]of H)if(h.end<b1-EPS){h.vc.release(toT(h.end));H.delete(p)}
+}
 
 /* scheduler: a short look-ahead over the shared beat clock */
 let schedBeat=null;
@@ -574,12 +648,17 @@ function tick(){
  const b0=schedBeat,b1=end;if(b1<=b0)return;
  const toT=b=>ac.currentTime+(msAt(b)-now())/1000,spb=60/proj.bpm;
  for(const t of proj.tracks){
+  const droning=t.drone&&t.kind!=='drums';
+  if(!audible(t)||!droning)releaseDrones(t.id);
   if(!audible(t))continue;const ch=chainFor(t);
+  if(droning){droneTick(t,ch,b0,b1,toT);continue}
   for(const sg of segments(t,b0,b1)){const c=t.clips[sg.scene],L=c.len;
    for(const n of c.notes){if(n.s>=L-EPS)continue;let k=Math.ceil((sg.b0-sg.start-n.s)/L-EPS);
     for(let occ=sg.start+k*L+n.s;occ<sg.b1-EPS;occ+=L){if(occ<sg.b0-EPS||occ<sg.start-EPS)continue;const at=Math.max(ac.currentTime,toT(occ));
      if(t.kind==='drums')drumHit(n.p,at,n.v,ch);else voice(t,ch,n.p,at,Math.min(n.d,L)*spb,n.v)}}}
  }
+ for(const id of [...drones.keys()])if(!trk(id))releaseDrones(id);
+ for(const t of proj.tracks){const c=chains.get(t.id);if(c)applyChain(t,c)} // motion: follow drift, cycles, automation
  if(proj.metro)for(let b=Math.ceil(b0-EPS);b<b1-EPS;b++)if(b>=0)clickAt(Math.max(ac.currentTime,toT(b)),b%proj.sig===0);
  schedBeat=b1;
 }
@@ -865,6 +944,7 @@ function renderDevice(){
    <label>Instrument<select data-k="patch">${opts(PATCH_NAMES,t.patch)}</select></label>
    <label>Tone<input type="range" min="0.4" max="2" step="0.01" value="${t.tone}" data-k="tone"></label>
   </div>
+  <div class="dronerow"><button class="small${t.drone?' on':''}" data-dev="drone" aria-pressed="${!!t.drone}">◎ Drone</button><span class="sub">${t.drone?'Notes that run into the loop point keep sounding instead of restarting.':'Off: every note restarts each time the loop comes round.'}</span></div>
   ${envHTML(t)}`}
   <div class="devgrid">
    <label>Effect<select data-k="fx">${opts(FX,t.fx)}</select></label>
@@ -873,9 +953,59 @@ function renderDevice(){
    <label>Reverb send<input type="range" min="0" max="1" step="0.01" value="${t.rev}" data-k="rev"></label>
    <label>Direction ${deg(t.az)}<input type="range" min="-180" max="180" step="1" value="${t.az}" data-k="az"></label>
    <label>Height ${deg(t.el)}<input type="range" min="0" max="85" step="1" value="${t.el}" data-k="el"></label>
+   <label>Brightness <span>${MP.cut.f(t.cut)}</span><input type="range" min="0" max="1" step="0.005" value="${t.cut}" data-k="cut"></label>
+   ${t.kind==='drums'?'':`<label>Pitch <span>${MP.pitch.f(t.pitch)}</span><input type="range" min="-100" max="100" step="1" value="${t.pitch}" data-k="pitch"></label>`}
   </div>
+  ${motionHTML(t)}
   <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="small" data-dev="dup">Duplicate track</button><button class="small danger" data-dev="del">Delete track</button></div>`;
 }
+/* motion panel: one tab per setting, drift and cycle controls, and a preview of the next bars */
+let mtab='cut';
+const CYC_BARS=[.25,.5,1,2,4,8,16,32,64],DRIFT_BARS=[1,2,4,8,16,32,64];
+const fmtBars=b=>b<1?`1/${1/b} bar`:b===1?'1 bar':b+' bars';
+const DRIFT0={amt:0,bars:8},CYC0={amt:0,bars:8,shape:'sine',ph:0};
+const hasMod=(t,k)=>{const m=t.mods?.[k];return !!(m&&(m.drift?.amt||m.cyc?.amt))};
+function motionHTML(t){
+ const ks=mpFor(t);if(!ks.includes(mtab))mtab='cut';
+ const m=t.mods?.[mtab]||{},dr={...DRIFT0,...m.drift},cy={...CYC0,...m.cyc},pc=v=>Math.round(v*100)+'%';
+ const sel=(path,list,cur,fmt)=>`<select data-m="${path}">${list.map(v=>`<option value="${v}"${String(v)===String(cur)?' selected':''}>${fmt(v)}</option>`).join('')}</select>`;
+ return `<div class="motion"><div class="envh"><span>Motion</span><span class="sub">moves with the room's clock, so everyone hears the same</span></div>
+  <div class="mtabs" role="tablist">${ks.map(k=>`<button class="small${k===mtab?' on':''}" data-mtab="${k}" role="tab" aria-selected="${k===mtab}">${MP[k].n}${hasMod(t,k)?`<i class="mdot" style="--c:${t.color}"></i>`:''}</button>`).join('')}</div>
+  <canvas class="mprev" id="mprev" aria-label="${MP[mtab].n} over the next bars"></canvas>
+  <div class="mgrid">
+   <span class="mlab">Drift</span>
+   <label>Amount <span>${pc(dr.amt)}</span><input type="range" min="0" max="1" step="0.01" value="${dr.amt}" data-m="drift.amt"></label>
+   <label>Wanders over${sel('drift.bars',DRIFT_BARS,dr.bars,fmtBars)}</label>
+   <span class="mlab">Cycle</span>
+   <label>Depth <span>${pc(cy.amt)}</span><input type="range" min="0" max="1" step="0.01" value="${cy.amt}" data-m="cyc.amt"></label>
+   <label>Every${sel('cyc.bars',CYC_BARS,cy.bars,fmtBars)}</label>
+   <span></span>
+   <label>Shape${sel('cyc.shape',Object.keys(SHAPES),cy.shape,k=>SHAPES[k][0])}</label>
+   <label>Offset <span>${pc(cy.ph)}</span><input type="range" min="0" max="1" step="0.01" value="${cy.ph}" data-m="cyc.ph"></label>
+  </div>
+  <div class="mbtns">${mtab==='az'?'<button class="small" data-dev="orbit" title="Ramp, full depth, every 16 bars">Orbit the dome</button>':''}<button class="small" data-dev="mclear"${hasMod(t,mtab)?'':' disabled'}>Clear ${MP[mtab].n.toLowerCase()} motion</button></div>
+ </div>`;
+}
+function setMod(t,path,val){const[g,f]=path.split('.'),m={...(t.mods||{})},cur={...(m[mtab]||{})};cur[g]={...(g==='drift'?DRIFT0:CYC0),...cur[g],[f]:f==='shape'?val:+val};m[mtab]=cur;t.mods=m;return m}
+function commitMods(tid,m){const c=clone(m);update(d=>{dT(d,tid).mods=c})}
+$('device').addEventListener('input',e=>{const el=e.target,path=el.dataset.m,t=trk(view.trackId);if(!path||!t||el.type!=='range')return;setMod(t,path,el.value);
+ const sp=el.previousElementSibling;if(sp)sp.textContent=Math.round(+el.value*100)+'%';if(ac)applyChain(t,chainFor(t))});
+$('device').addEventListener('change',e=>{const el=e.target,path=el.dataset.m,tid=view.trackId,t=trk(tid);if(!path||!t)return;commitMods(tid,setMod(t,path,el.value))});
+/* the preview: this setting over the next bars, as the room will hear it */
+function drawMotionPreview(nb){
+ const c=$('mprev'),t=curTrack();if(!c||!t||!MP[mtab])return;
+ const w=c.clientWidth,h=c.clientHeight;if(!w)return;const dp=devicePixelRatio||1;if(c.width!==Math.round(w*dp)){c.width=Math.round(w*dp);c.height=Math.round(h*dp)}
+ const g=c.getContext('2d');g.setTransform(dp,0,0,dp,0,0);g.clearRect(0,0,w,h);
+ const P=MP[mtab],m=t.mods?.[mtab]||{},bar=proj.sig,span=Math.min(64,Math.max(4,(m.cyc?.amt?m.cyc.bars*2:0),(m.drift?.amt?m.drift.bars*2:0)))*bar;
+ const b0=proj.playing?Math.max(0,nb):0,norm=v=>(v-P.lo)/(P.hi-P.lo),Y=v=>h-4-norm(v)*(h-8);
+ g.strokeStyle='#333';g.setLineDash([3,4]);g.beginPath();g.moveTo(0,Y(t[mtab])+.5);g.lineTo(w,Y(t[mtab])+.5);g.stroke();g.setLineDash([]);
+ g.fillStyle='#2a2a2a';for(let b=Math.ceil(b0/bar)*bar;b<b0+span;b+=bar*Math.max(1,Math.round(span/bar/16))){const x=(b-b0)/span*w;g.fillRect(Math.round(x),0,1,h)}
+ g.strokeStyle=t.color;g.lineWidth=1.8;g.beginPath();let last=null;
+ for(let i=0;i<=160;i++){const b=b0+span*i/160,v=motionAt(t,mtab,b),y=Y(v),x=w*i/160;if(last!=null&&Math.abs(y-last)>h*.5)g.moveTo(x,y);else if(i)g.lineTo(x,y);else g.moveTo(x,y);last=y}g.stroke();
+ const now=motionAt(t,mtab,proj.playing?nb:null);g.fillStyle='#ffd60a';g.beginPath();g.arc(3,Y(now),3,0,TAU);g.fill();
+ g.font='500 10px Jost,system-ui';g.textBaseline='top';g.fillStyle='#aaa';g.textAlign='right';g.fillText(`${P.f(now)} · next ${fmtBars(span/bar)}`,w-4,3);g.textAlign='left';
+}
+
 /* envelope: exponential sliders for times, linear for sustain */
 const ENV={a:['Attack',.001,3],d:['Decay',.02,4],s:['Sustain',0,1],r:['Release',.02,6]};
 const envToPos=(k,v)=>k==='s'?Math.round(v*1000):Math.round(1000*Math.log(Math.max(v,ENV[k][1])/ENV[k][1])/Math.log(ENV[k][2]/ENV[k][1]));
@@ -891,13 +1021,17 @@ $('device').addEventListener('input',e=>{const k=e.target.dataset.env,t=trk(view
 let envAud=0;
 $('device').addEventListener('change',e=>{if(!e.target.dataset.env)return;const tid=view.trackId,t=trk(tid);if(!t)return;const E={...envOf(t)};update(d=>{dT(d,tid).env=E})});
 $('device').addEventListener('input',e=>{const el=e.target,k=el.dataset.k,t=trk(view.trackId);if(!t||!k||el.type!=='range')return;t[k]=+el.value;
- if(k==='az'||k==='el'){const sp=el.previousElementSibling;if(sp)sp.textContent=Math.round(el.value)+'°'}
+ const sp=el.previousElementSibling;if(sp&&sp.tagName==='SPAN'&&MP[k])sp.textContent=MP[k].f(+el.value);
  if(ac&&k!=='fxAmt'&&k!=='tone')applyChain(t,chainFor(t))});
 $('device').addEventListener('change',e=>{const el=e.target,k=el.dataset.k,tid=view.trackId;if(!k||!trk(tid))return;
  const v=el.type==='range'?+el.value:el.value;if(k==='name'&&!v)return;update(d=>{dT(d,tid)[k]=v})});
 $('device').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const tid=view.trackId,t=trk(tid);if(!t)return;
  if(b.dataset.color){update(d=>{dT(d,tid).color=b.dataset.color});return}
  if(b.dataset.dev==='envreset'){update(d=>{dT(d,tid).env=null});return}
+ if(b.dataset.dev==='drone'){update(d=>{dT(d,tid).drone=!t.drone});return}
+ if(b.dataset.mtab){mtab=b.dataset.mtab;renderDevice();return}
+ if(b.dataset.dev==='orbit'){const m={...(t.mods||{})};m.az={...(m.az||{}),cyc:{amt:1,bars:16,shape:'up',ph:.5}};t.mods=m;commitMods(tid,m);renderDevice();return}
+ if(b.dataset.dev==='mclear'){const m={...(t.mods||{})};delete m[mtab];t.mods=m;commitMods(tid,m);renderDevice();return}
  if(b.dataset.dev==='del'){if(!confirm(`Delete “${t.name}” and its clips for everyone in the room?`))return;update(d=>{const i=d.tracks.findIndex(x=>x.id===tid);if(i>=0)d.tracks.splice(i,1)});view.trackId=proj.tracks[0]?.id||null;view.sceneId=null;invalidate()}
  if(b.dataset.dev==='dup'){const c=clone(t);c.id=uid();c.name=t.name+' copy';c.play={...STOPPED};c.solo=false;for(const k in c.clips)c.clips[k].notes.forEach(n=>n.i=uid());update(d=>{const i=d.tracks.findIndex(x=>x.id===tid);d.tracks.splice(i+1,0,c)});view.trackId=c.id;invalidate()}
 });
@@ -908,7 +1042,7 @@ $('device').addEventListener('click',e=>{const b=e.target.closest('button');if(!
 const cv=$('roll'),rx=cv.getContext('2d');
 const KW=66,RH=22,VH=62;
 let W=0,H=0;
-const ed={pxb:48,sx:0,sy:0,grid:.25,sel:new Set(),drag:null,fit:true,lastLen:.25,lastVel:.8,root:0,scale:'Off',hover:null};
+const ed={pxb:48,sx:0,sy:0,grid:.25,sel:new Set(),drag:null,fit:true,lastLen:.25,lastVel:.8,root:0,scale:'Off',hover:null,lane:'vel'};
 const undoStack=[];
 function curTrack(){return trk(view.trackId)}
 function curClip(){const t=curTrack();return t&&view.sceneId?t.clips[view.sceneId]:null}
@@ -999,23 +1133,39 @@ function drawRoll(nb){
  rx.fillStyle='#111';rx.fillRect(0,0,KW,RH);rx.fillStyle='#777';rx.font='500 11px Jost,system-ui';rx.fillText(fmtLen(len),8,RH/2);
  /* velocity lane */
  rx.fillStyle='#0e0e0e';rx.fillRect(0,bot,W,VH);rx.fillStyle='#2a2a2a';rx.fillRect(0,bot,W,1);
- rx.fillStyle='#777';rx.fillText('Velocity',8,bot+14);
+ rx.fillStyle=ed.lane==='vel'?'#777':t.color;rx.fillText(ed.lane==='vel'?'Velocity':MP[ed.lane].n,8,bot+14);
  rx.save();rx.beginPath();rx.rect(KW,bot,W-KW,VH);rx.clip();
+ if(ed.lane!=='vel'){drawAutoLane(t,c,len,nb);rx.restore();return}
  const vh=VH-14;
  for(const n of notes){if(rowOf(t,n.p)<0)continue;const x=xb(n.s);if(x<KW-4||x>W)continue;const sel=ed.sel.has(n.i),h=n.v*vh;
   rx.fillStyle=sel?'#fff':t.color;rx.globalAlpha=sel?1:.75;rx.fillRect(Math.round(x),bot+VH-4-h,2,h);rx.fillRect(Math.round(x)-2,bot+VH-4-h,6,2);rx.globalAlpha=1}
  rx.restore();
 }
+/* automation lane: points [beat, 0–1] in the clip, straight lines between, held before the first and after the last */
+const laneY=v=>H-5-v*(VH-16),laneV=y=>clamp((H-5-y)/(VH-16),0,1);
+const lanePts=c=>ed.drag?.mode==='auto'?ed.drag.pts:(c.auto?.[ed.lane]||[]);
+function drawAutoLane(t,c,len,nb){
+ const k=ed.lane,P=MP[k],pts=lanePts(c),bot=H-VH,norm=v=>(v-P.lo)/(P.hi-P.lo),xe=xb(len);
+ rx.strokeStyle='#3a3a3a';rx.setLineDash([3,4]);rx.beginPath();rx.moveTo(KW,laneY(norm(t[k]))+.5);rx.lineTo(W,laneY(norm(t[k]))+.5);rx.stroke();rx.setLineDash([]);
+ if(!pts.length){rx.fillStyle='#5a5a5a';rx.fillText('Click to add points · dashed line = the track’s resting value',KW+8,bot+VH/2+3)}
+ else{rx.strokeStyle=t.color;rx.lineWidth=2;rx.beginPath();rx.moveTo(KW,laneY(pts[0][1]));for(const[b,v]of pts)rx.lineTo(xb(b),laneY(v));rx.lineTo(Math.max(KW,xe),laneY(pts[pts.length-1][1]));rx.stroke();
+  rx.lineTo(Math.max(KW,xe),H);rx.lineTo(KW,H);rx.closePath();rx.globalAlpha=.12;rx.fillStyle=t.color;rx.fill();rx.globalAlpha=1;
+  pts.forEach(([b,v],i)=>{const on=ed.drag?.mode==='auto'&&ed.drag.i===i;rx.fillStyle=on?'#fff':t.color;rx.beginPath();rx.arc(xb(b),laneY(v),on?4.5:3.5,0,TAU);rx.fill()})}
+ if(xe<W){rx.fillStyle='rgba(0,0,0,.6)';rx.fillRect(xe,bot+1,W-xe,VH)}
+ if(proj.playing&&nb!==undefined){const a=activeAt(t,nb);if(a.scene===view.sceneId){const x=xb((((nb-a.start)%c.len)+c.len)%c.len);rx.fillStyle='#ffd60a';rx.fillRect(Math.round(x)-1,bot+1,2,VH)}}
+ const d=ed.drag;if(d?.mode==='auto'){const[b,v]=d.pts[d.i];rx.fillStyle='#ddd';rx.fillText(`${P.f(P.lo+v*(P.hi-P.lo))} · beat ${(+b.toFixed(2))+1}`,Math.min(W-110,xb(b)+8),Math.max(bot+12,laneY(v)-8))}
+}
+function commitAuto(pts){const k=ed.lane,clean=pts.map(([b,v])=>[+b.toFixed(4),+v.toFixed(4)]).sort((a,b)=>a[0]-b[0]);editClip(x=>{if(clean.length){if(!x.auto)x.auto={};x.auto[k]=clean}else if(x.auto)delete x.auto[k]});renderEdHead()}
 function noteAt(t,c,x,y){const notes=c.notes;for(let k=notes.length-1;k>=0;k--){const n=notes[k],r=rowOf(t,n.p);if(r<0)continue;const nx=xb(n.s),w=Math.max(3,n.d*ed.pxb),ny=yr(t,r);if(x>=nx&&x<=nx+w&&y>=ny&&y<ny+rowH(t))return n}return null}
 function velNoteAt(t,c,x){let best=null,bd=7;for(const n of c.notes){if(rowOf(t,n.p)<0)continue;const d=Math.abs(xb(n.s)-x)-(ed.sel.has(n.i)?2:0);if(d<bd){bd=d;best=n}}return best}
 function pt(e){const r=cv.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}}
 /* commits: everything goes to the shared clip, with a local undo snapshot */
 function editClip(fn,undoable=true){
  const tid=view.trackId,sid=view.sceneId,c=curClip();if(!c)return;
- if(undoable){undoStack.push({tid,sid,len:c.len,notes:clone(c.notes)});if(undoStack.length>80)undoStack.shift()}
+ if(undoable){undoStack.push({tid,sid,len:c.len,notes:clone(c.notes),auto:clone(c.auto||null)});if(undoStack.length>80)undoStack.shift()}
  update(d=>{const t=dT(d,tid),x=t&&t.clips&&t.clips[sid];if(x)fn(x)});
 }
-function undo(){const u=undoStack.pop();if(!u)return;view.trackId=u.tid;view.sceneId=u.sid;update(d=>{const t=dT(d,u.tid);if(!t||!t.clips)return;let x=t.clips[u.sid];if(!x){t.clips[u.sid]={name:'',len:u.len,notes:[]};x=t.clips[u.sid]}x.len=u.len;x.notes.splice(0,x.notes.length);for(const n of u.notes)x.notes.push(n)});ed.sel=new Set([...ed.sel].filter(id=>u.notes.some(n=>n.i===id)))}
+function undo(){const u=undoStack.pop();if(!u)return;view.trackId=u.tid;view.sceneId=u.sid;update(d=>{const t=dT(d,u.tid);if(!t||!t.clips)return;let x=t.clips[u.sid];if(!x){t.clips[u.sid]={name:'',len:u.len,notes:[]};x=t.clips[u.sid]}x.len=u.len;x.notes.splice(0,x.notes.length);for(const n of u.notes)x.notes.push(n);if('auto' in u){if(u.auto)x.auto=u.auto;else delete x.auto}});ed.sel=new Set([...ed.sel].filter(id=>u.notes.some(n=>n.i===id)))}
 function deleteNotes(ids){if(!ids.size)return;editClip(x=>{for(let k=x.notes.length-1;k>=0;k--)if(ids.has(x.notes[k].i))x.notes.splice(k,1)});ed.sel.clear()}
 
 cv.addEventListener('pointerdown',e=>{
@@ -1023,6 +1173,12 @@ cv.addEventListener('pointerdown',e=>{
  const {x,y}=pt(e),bot=H-VH;
  if(y<RH){ if(Math.abs(x-xb(c.len))<10||x>xb(c.len)){ed.drag={mode:'len',len:c.len}}else return; }
  else if(x<KW){if(y<bot){const p=pitchOf(t,ry(t,y));if(p!=null)audition(t,p,.8)}return}
+ else if(y>=bot&&ed.lane!=='vel'){
+  if(x<KW)return;const pts=(c.auto?.[ed.lane]||[]).map(q=>[...q]);let p=pts.find(([b,v])=>Math.hypot(xb(b)-x,laneY(v)-y)<8);
+  if(p&&(e.button===2||e.altKey)){pts.splice(pts.indexOf(p),1);commitAuto(pts);drawRoll();return}
+  if(e.button===2)return;
+  if(!p){p=[clamp(snap(bx(x)),0,c.len),laneV(y)];pts.push(p);pts.sort((a,b)=>a[0]-b[0])}
+  ed.drag={mode:'auto',pts,p,i:pts.indexOf(p)}}
  else if(y>=bot){const n=velNoteAt(t,c,x);if(!n)return;const ids=ed.sel.has(n.i)?new Set(ed.sel):new Set([n.i]);if(!ed.sel.has(n.i))ed.sel=new Set([n.i]);ed.drag={mode:'vel',ids,preview:new Map()}}
  else{
   const hit=noteAt(t,c,x,y);
@@ -1043,13 +1199,14 @@ cv.addEventListener('pointerdown',e=>{
 cv.addEventListener('pointermove',e=>{
  const t=curTrack(),c=curClip();if(!t||!c)return;const {x,y}=pt(e),d=ed.drag;
  if(!d){ // cursor hints
-  let cur='default';if(y<RH)cur=Math.abs(x-xb(c.len))<10?'ew-resize':'default';else if(x>KW&&y<H-VH){const n=noteAt(t,c,x,y);cur=n?(x>xb(n.s+n.d)-7&&n.d*ed.pxb>12?'ew-resize':'grab'):'crosshair'}else if(y>=H-VH)cur='ns-resize';
+  let cur='default';if(y<RH)cur=Math.abs(x-xb(c.len))<10?'ew-resize':'default';else if(x>KW&&y<H-VH){const n=noteAt(t,c,x,y);cur=n?(x>xb(n.s+n.d)-7&&n.d*ed.pxb>12?'ew-resize':'grab'):'crosshair'}else if(y>=H-VH)cur=ed.lane==='vel'?'ns-resize':x<KW?'default':(c.auto?.[ed.lane]||[]).some(([b,v])=>Math.hypot(xb(b)-x,laneY(v)-y)<8)?'grab':'crosshair';
   cv.style.cursor=cur;return}
  if(d.mode==='move'){const db=snap(bx(x)-d.b0),dr=ry(t,y)-d.r0;let pp=null;
   for(const[id,o]of d.orig){let r=rowOf(t,o.p)+dr;r=clamp(r,0,nRows(t)-1);const p=pitchOf(t,r);d.preview.set(id,{s:clamp(o.s+db,0,c.len-ed.grid),p});if(id===d.hit.i)pp=p}
   if(pp!==d.lastP&&pp!=null){d.lastP=pp;audition(t,pp,d.hit.v)}}
  else if(d.mode==='resize'){const db=snap(bx(x)-d.b0);for(const[id,o]of d.orig)d.preview.set(id,{d:Math.max(ed.grid,o.d+db)})}
  else if(d.mode==='create'){const end=Math.max(d.s0+ed.grid,Math.ceil(bx(x)/ed.grid-EPS)*ed.grid);d.note.d=end-d.s0}
+ else if(d.mode==='auto'){d.p[0]=clamp(e.shiftKey?bx(x):snap(bx(x)),0,c.len);d.p[1]=laneV(y);d.pts.sort((a,b)=>a[0]-b[0]||(a===d.p?1:-1));d.i=d.pts.indexOf(d.p)}
  else if(d.mode==='vel'){const v=clamp(1-(y-(H-VH+10))/(VH-14),.05,1);for(const id of d.ids)d.preview.set(id,{v})}
  else if(d.mode==='len'){const unit=e.shiftKey?1:proj.sig;d.len=Math.max(unit,Math.round(bx(x)/unit)*unit)}
  else if(d.mode==='marquee'){d.x1=x;d.y1=y;const bA=bx(Math.min(d.x0,x)),bB=bx(Math.max(d.x0,x)),rA=ry(t,Math.min(d.y0,y)),rB=ry(t,Math.max(d.y0,y));
@@ -1066,6 +1223,7 @@ function endDrag(){
  }
  else if(d.mode==='create'){ed.lastLen=d.note.d;const n={...d.note};editClip(x=>{x.notes.push(n)})}
  else if(d.mode==='vel'&&d.preview.size){ed.lastVel=[...d.preview.values()][0].v;editClip(x=>{for(const n of x.notes){const v=d.preview.get(n.i);if(v)n.v=v.v}})}
+ else if(d.mode==='auto')commitAuto(d.pts);
  else if(d.mode==='len'&&d.len!==c.len){const L=d.len;editClip(x=>{x.len=L})}
  drawRoll();
 }
@@ -1100,6 +1258,7 @@ cv.addEventListener('keydown',e=>{
 /* editor header: clip name, loop length, grid, scale, tools */
 function renderEdHead(){
  const t=curTrack(),c=curClip(),h=$('edhead');
+ if(t&&!mpFor(t).includes(ed.lane))ed.lane='vel';
  if(!t||!c){h.innerHTML=`<h2>Clip</h2><span class="sub">${t?esc(t.name):''}</span>`;return}
  const sceneN=proj.scenes.findIndex(s=>s.id===view.sceneId)+1,lens=[...new Set([1,2,4,8,16,32].map(b=>b*proj.sig).concat([c.len]))].sort((a,b)=>a-b);
  const grids={1:'1/4',.5:'1/8',.25:'1/16',.125:'1/32',[1/3]:'1/4 T',[1/6]:'1/8 T',[1/12]:'1/16 T'};
@@ -1107,6 +1266,8 @@ function renderEdHead(){
   <input type="text" id="clipname" value="${esc(c.name||'')}" placeholder="Clip name" aria-label="Clip name">
   <label class="field">Loop<select id="cliplen">${lens.map(b=>`<option value="${b}"${b===c.len?' selected':''}>${fmtLen(b)}</option>`).join('')}</select></label>
   <label class="field">Grid<select id="grid">${Object.entries(grids).map(([k,n])=>`<option value="${k}"${Math.abs(+k-ed.grid)<EPS?' selected':''}>${n}</option>`).join('')}</select></label>
+  <label class="field">Lane<select id="lane"><option value="vel">Velocity</option>${mpFor(t).map(k=>`<option value="${k}"${ed.lane===k?' selected':''}>${MP[k].n}${c.auto?.[k]?.length?' •':''}</option>`).join('')}</select></label>
+  ${ed.lane!=='vel'&&c.auto?.[ed.lane]?.length?'<button class="small" data-ed="autoclear" title="Remove this lane\'s automation from the clip">Clear lane</button>':''}
   ${isDr(t)?'':`<label class="field">Scale<select id="root">${NN.map((n,i)=>`<option value="${i}"${i===ed.root?' selected':''}>${n}</option>`).join('')}</select><select id="scale">${Object.keys(SCALES).map(k=>`<option${k===ed.scale?' selected':''}>${k}</option>`).join('')}</select></label>`}
   <span class="grow"></span>
   <button class="small" data-ed="fit" title="Fit the loop in view">Fit</button>
@@ -1122,10 +1283,12 @@ $('edhead').addEventListener('change',e=>{const id=e.target.id,v=e.target.value;
  if(id==='cliplen'){const L=+v;editClip(x=>{x.len=L})}
  if(id==='grid'){ed.grid=+v;ed.lastLen=Math.max(ed.grid,ed.lastLen-ed.lastLen%ed.grid||ed.grid);drawRoll()}
  if(id==='root'){ed.root=+v;drawRoll()}
- if(id==='scale'){ed.scale=v;drawRoll()}});
+ if(id==='scale'){ed.scale=v;drawRoll()}
+ if(id==='lane'){ed.lane=v;renderEdHead();drawRoll()}});
 $('edhead').addEventListener('click',e=>{const b=e.target.closest('[data-ed]');if(!b)return;const t=curTrack(),c=curClip();if(!c)return;
  switch(b.dataset.ed){
   case'fit':ed.fit=true;drawRoll();break;
+  case'autoclear':commitAuto([]);break;
   case'midiout':exportClipMidi();break;
   case'midiin':midiTarget={tid:t.id,sid:view.sceneId};$('midifile').click();break;
   case'quant':{const ids=ed.sel.size?ed.sel:null,g=ed.grid;editClip(x=>{for(const n of x.notes)if(!ids||ids.has(n.i)){n.s=Math.min(x.len-g,Math.max(0,Math.round(n.s/g)*g));n.d=Math.max(g,Math.round(n.d/g)*g)}});break}
@@ -1213,13 +1376,13 @@ function drawDome(nb){
  dx.strokeStyle='#2a2a2a';dx.lineWidth=1;dx.beginPath();dx.arc(c,c,R+.5,0,TAU);dx.stroke();
  dx.fillStyle='#ffd60a';dx.beginPath();dx.moveTo(c-6,c-R-14);dx.lineTo(c+6,c-R-14);dx.lineTo(c,c-R-5);dx.closePath();dx.fill();
  dx.font='500 11px Jost,system-ui';dx.textAlign='center';dx.textBaseline='middle';
- for(const t of proj.tracks){const th=rad(t.az),on=audible(t),dragging=domeDrag&&domeDrag.id===t.id;dx.globalAlpha=on?1:.4;dx.strokeStyle=t.color;dx.lineWidth=dragging?7:5;dx.beginPath();dx.moveTo(c+Math.sin(th)*(R+2),c-Math.cos(th)*(R+2));dx.lineTo(c+Math.sin(th)*(R+11),c-Math.cos(th)*(R+11));dx.stroke();
+ for(const t of proj.tracks){const th=rad(proj.playing&&!(domeDrag&&domeDrag.id===t.id)?motionAt(t,'az',nb):t.az),on=audible(t),dragging=domeDrag&&domeDrag.id===t.id;dx.globalAlpha=on?1:.4;dx.strokeStyle=t.color;dx.lineWidth=dragging?7:5;dx.beginPath();dx.moveTo(c+Math.sin(th)*(R+2),c-Math.cos(th)*(R+2));dx.lineTo(c+Math.sin(th)*(R+11),c-Math.cos(th)*(R+11));dx.stroke();
   if(DW>360||proj.tracks.length<6){const lr=R+24;dx.fillStyle=t.color;dx.fillText(t.name,clamp(c+Math.sin(th)*lr,30,DW-30),clamp(c-Math.cos(th)*lr,8,DW-8))}}
  dx.globalAlpha=1;
 }
 /* drag a track's rim mark to move it around the dome */
 let domeDrag=null;
-function domeHit(e){const r=dcv.getBoundingClientRect(),x=e.clientX-r.left-DC(),y=e.clientY-r.top-DC(),d=Math.hypot(x,y),R=DR();if(d<R-14||d>R+34)return null;const az=Math.atan2(x,-y)*180/Math.PI;let best=null,bd=12;for(const t of proj.tracks){const dd=Math.abs(((az-t.az)%360+540)%360-180);if(dd<bd){bd=dd;best=t}}return best}
+function domeHit(e){const r=dcv.getBoundingClientRect(),x=e.clientX-r.left-DC(),y=e.clientY-r.top-DC(),d=Math.hypot(x,y),R=DR();if(d<R-14||d>R+34)return null;const az=Math.atan2(x,-y)*180/Math.PI;let best=null,bd=12;for(const t of proj.tracks){const taz=proj.playing?motionAt(t,'az',curBeat()):t.az,dd=Math.abs(((az-taz)%360+540)%360-180);if(dd<bd){bd=dd;best=t}}return best}
 /* drawing notes straight onto the dome for the selected track */
 let domeDraw=false,domeGeo=null,domeDots=[],domeHover=null;
 function snapScale(m){if(ed.scale==='Off'||!SCALES[ed.scale])return m;for(let k=0;k<7;k++){if(inScale(m-k))return m-k;if(inScale(m+k))return m+k}return m}
@@ -1354,7 +1517,7 @@ function renderPeople(){
 function frame(){
  const nb=curBeat();
  if(proj.playing&&nb>=0){const bar=Math.floor(nb/proj.sig)+1,beat=Math.floor(nb%proj.sig)+1,six=Math.floor((nb%1)*4)+1;$('pos').textContent=`${bar}.${beat}.${six}`}else $('pos').textContent='1.1.1';
- frameSession(nb);drawDome(nb);
+ frameSession(nb);drawDome(nb);drawMotionPreview(nb);
  if(proj.playing||ed.drag)drawRoll(nb);
  requestAnimationFrame(frame);
 }
@@ -1390,7 +1553,7 @@ $('chatform').onsubmit=e=>{e.preventDefault();const text=$('chatin').value.trim(
  chatCh.setData(d=>{if(!d.msgs)d.msgs=[];d.msgs.push(m);if(d.msgs.length>150)d.msgs.splice(0,d.msgs.length-150)});
  chatMsgs=clone(chatCh.getData()?.msgs||[]);renderChat();};
 
-window.domeJam={get project(){return proj},get voices(){return active.size},get audio(){return ac},live,get chat(){return chatMsgs}}; // for the console
+window.domeJam={get chains(){return chains},drones,motionAt:(t,k,b)=>motionAt(t,k,b),liveIn,get project(){return proj},get voices(){return active.size},get audio(){return ac},live,get chat(){return chatMsgs}}; // for the console
 
 store=await connect();
 pull();
