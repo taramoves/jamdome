@@ -174,7 +174,7 @@ const roomParam=new URLSearchParams(location.search).get('room');
 const roomId=(roomParam||crypto.randomUUID().slice(0,8)).replace(/[^a-zA-Z0-9_-]/g,'-');
 if(!roomParam){const u=new URL(location.href);u.searchParams.set('room',roomId);history.replaceState(null,'',u)}
 const roomName='bach-synth:'+roomId;
-playhtml.init({room:roomName,cursors:{enabled:true},onError:()=>{$('roomstatus').textContent='Shared room unavailable; edits stay local.'}});
+await playhtml.init({room:roomName,cursors:{enabled:true},onError:()=>{$('roomstatus').textContent='Shared room unavailable; edits stay local.'}});
 $('roomlink').value=location.href;
 $('copyroom').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);$('roomstatus').textContent='Room link copied';}catch(e){$('roomlink').select();$('roomstatus').textContent='Copy the selected room link';}};
 const clone=o=>JSON.parse(JSON.stringify(o));
